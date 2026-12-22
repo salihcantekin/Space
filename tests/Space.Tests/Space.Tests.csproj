@@ -20,6 +20,8 @@
 	<ItemGroup>
 		<ProjectReference Include="..\..\src\Space.Abstraction\Space.Abstraction.csproj" />
 		<ProjectReference Include="..\..\src\Space.DependencyInjection\Space.DependencyInjection.csproj" />
+		<ProjectReference Include="..\MultiProjects\GlobalPipelines\SharedLib\SharedLib.csproj" />
+		<ProjectReference Include="..\MultiProjects\GlobalPipelines\FeatureLib\FeatureLib.csproj" />
 		<ProjectReference Include="..\..\src\Space.SourceGenerator\Space.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
 	</ItemGroup>
 

@@ -64,6 +64,9 @@ internal static class GlobalPipelineScanner
         return (taskNameFallback, respTypeNameFallback, voidLikeFallback);
     }
 
+    private static bool HasConstraint(ITypeParameterSymbol p)
+        => p.HasReferenceTypeConstraint || p.HasValueTypeConstraint || p.HasConstructorConstraint || p.ConstraintTypes.Length > 0;
+
     public static IEnumerable<GlobalPipelineCompileModel> ScanGlobalPipelines(INamedTypeSymbol classSymbol, IMethodSymbol methodSymbol)
     {
         var globalPipelineAttr = methodSymbol.GetGlobalPipelineAttribute();
@@ -72,6 +75,8 @@ internal static class GlobalPipelineScanner
 
         // Check if method is generic (has TRequest, TResponse type parameters)
         bool isGeneric = methodSymbol.TypeParameters.Length >= 2;
+
+        bool isConstrained = isGeneric && methodSymbol.TypeParameters.Any(HasConstraint);
 
         // nameof(GlobalPipelineAttribute.Order)
         var orderStr = globalPipelineAttr.GetAttributeArgument("Order");
@@ -99,6 +104,8 @@ internal static class GlobalPipelineScanner
             ReturnTypeName = respType,
             IsVoidLike = voidLike,
             IsGeneric = isGeneric,
+            IsConstrained = isConstrained,
+            HasOpenRequestType = methodSymbol.TypeParameters.Length == 1,
             Order = order,
             ExecutionStage = executionStage,
             Properties = globalPipelineAttr.GetProperties()

@@ -57,6 +57,12 @@ public partial class SpaceRegistry
         handlerRegistry.RegisterGlobalPipeline(config, invoker);
     }
 
+    /// <summary>
+    /// Adds the global pipelines of an assembly. Call before registering the handlers they apply to.
+    /// </summary>
+    public void RegisterGlobalPipelineSource(IGlobalPipelineSource source)
+        => handlerRegistry.RegisterGlobalPipelineSource(source);
+
     public void RegisterHandler<TRequest, TResponse>(
         HandlerInvoker<TRequest, TResponse> handler,
         string name = "",

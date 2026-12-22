@@ -24,6 +24,17 @@ public record GlobalPipelineCompileModel : BaseCompileModel
     /// </summary>
     public bool IsGeneric { get; set; }
 
+    /// <summary>
+    /// True when the method has type parameters but not both TRequest and TResponse
+    /// </summary>
+    public bool HasOpenRequestType { get; set; }
+
+    /// <summary>
+    /// True for a generic method with constraints. It only applies to handlers that satisfy them,
+    /// which is decided when handlers are registered.
+    /// </summary>
+    public bool IsConstrained { get; set; }
+
     public bool IsTask => ReturnTaskTypeName.IsTask();
 
     public bool IsValueTask => ReturnTaskTypeName.IsValueTask();

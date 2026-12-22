@@ -9,6 +9,9 @@
   - Migration: Add `<SpaceGenerateRootAggregator>true</SpaceGenerateRootAggregator>` to your host / composition root `.csproj`. Set `false` (or omit) in feature libraries.
   - Benefit: Enables discovery & registration of handlers/pipelines/modules/notifications across multiple assemblies without duplicate roots or manual DI wiring.
 
+- Behavior change (Global pipelines): `[GlobalPipeline]` methods now apply to handlers in every project of a multi-project solution. Earlier versions applied them only to handlers in the same project.
+  - Migration: Nothing to change for single-project solutions. In multi-project solutions, check that generic global pipelines are meant for all handlers, or limit them with a type constraint. See `GlobalPipelines.md`.
+
 - Breaking: `ISpace.Send<TRequest, TResponse>` now requires `TRequest : IRequest<TResponse>`.
   - Migration:
     - If your request already implements `IRequest<TRes>`, nothing to change.

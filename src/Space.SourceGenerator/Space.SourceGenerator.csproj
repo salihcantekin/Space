@@ -47,12 +47,14 @@
 		<AdditionalFiles Include="Resources\DependencyInjectionExtensions.scr" />
 		<AdditionalFiles Include="Resources\ModuleGenerationTemplate.scr" />
 		<AdditionalFiles Include="Resources\AssemblyRegistration.scr" />
+		<AdditionalFiles Include="Resources\GlobalPipelines.scr" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<EmbeddedResource Include="Resources\DependencyInjectionExtensions.scr" />
 		<EmbeddedResource Include="Resources\ModuleGenerationTemplate.scr" />
 		<EmbeddedResource Include="Resources\AssemblyRegistration.scr" />
+		<EmbeddedResource Include="Resources\GlobalPipelines.scr" />
 	</ItemGroup>
 
 </Project>

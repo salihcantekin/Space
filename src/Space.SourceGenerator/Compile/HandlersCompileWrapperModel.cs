@@ -29,6 +29,7 @@ public class HandlersCompileWrapperModel
     // Set by generator per-compilation
     public bool IsRootAggregator { get; set; }
     public string AssemblyName { get; set; }
+    public string SafeAssemblyName => Generators.DependencyInjectionGenerator.Sanitize(AssemblyName);
 
     public HashSet<HandlersCompileModel> Handlers => handlerCompileModels;
 
@@ -51,8 +52,9 @@ public class HandlersCompileWrapperModel
     // Ordered handlers for registration (default handlers last per Req/Res)
     public List<HandlersCompileModel> OrderedHandlers { get; private set; }
 
-    // Standalone global pipelines (not attached to any specific handler class)
-    public List<GlobalPipelineCompileModel> StandaloneGlobalPipelines { get; private set; }
+    // Global pipelines are not attached to handlers here: handlers can be in other assemblies,
+    // so the registry matches them when handlers are registered.
+    public List<GlobalPipelineCompileModel> OrderedGlobalPipelines { get; private set; } = [];
 
     // Helper usage flags - now simplified since we use SpaceRegistrationHelpers
     public bool NeedsVT { get; private set; }
@@ -116,15 +118,6 @@ public class HandlersCompileWrapperModel
 
     public HandlersCompileWrapperModel Build()
     {
-        // Split global pipelines into specific (non-generic) and generic ones
-        var specificGlobalPipelines = globalPipelineCompileModels
-            .Where(gp => !gp.IsGeneric)
-            .ToList();
-
-        var genericGlobalPipelines = globalPipelineCompileModels
-            .Where(gp => gp.IsGeneric)
-            .ToList();
-
         // Attach pipelines + modules to handlers
         foreach (var handlerCompileModel in handlerCompileModels)
         {
@@ -141,22 +134,6 @@ public class HandlersCompileWrapperModel
                 .OrderBy(i => i.Order);
 
             handlerCompileModel.PipelineCompileModels = [.. pipelineAllMatches];
-
-            // Non-generic global pipelines: match by concrete request/response types
-            var specificMatches = specificGlobalPipelines
-                .Where(gp => gp.ReturnTypeName == handlerCompileModel.ReturnTypeName
-                          && gp.RequestParameterTypeName == handlerCompileModel.RequestParameterTypeName);
-
-            // Generic global pipelines: apply to all handlers
-            var genericMatches = genericGlobalPipelines;
-
-            var globalPipelineMatches = specificMatches
-                .Concat(genericMatches)
-                .OrderBy(gp => gp.ExecutionStage)
-                .ThenBy(gp => gp.Order)
-                .ToList();
-
-            handlerCompileModel.GlobalPipelineCompileModels = [.. globalPipelineMatches];
 
             var moduleTypeMatch = moduleCompileModels
                 .Where(c => (c.ResponseType.Contains(handlerCompileModel.ReturnTypeName) || handlerCompileModel.ReturnTypeName.Contains(c.ResponseType)) &&
@@ -203,9 +180,13 @@ public class HandlersCompileWrapperModel
             .GroupBy(h => (h.RequestParameterTypeName, h.ReturnTypeName))
             .SelectMany(g => g.OrderBy(h => h.IsDefault ? 1 : 0))];
 
-        // Standalone global pipelines are no longer needed - all global pipelines
-        // will be registered centrally via GlobalPipelineCompileModels
-        StandaloneGlobalPipelines = [];
+        // A method with a single type parameter has no concrete request type to match, so it is left out.
+        // Type-specific pipelines come before generic ones when their order is equal.
+        OrderedGlobalPipelines = [.. globalPipelineCompileModels
+            .Where(gp => gp.IsGeneric || !gp.HasOpenRequestType)
+            .OrderBy(gp => gp.ExecutionStage)
+            .ThenBy(gp => gp.Order)
+            .ThenBy(gp => gp.IsGeneric ? 1 : 0)];
 
         // Only need VT flag now since other helpers are in SpaceRegistrationHelpers
         NeedsVT = handlerCompileModels.Any(h => !h.IsValueTask) || 
@@ -221,12 +202,7 @@ public class HandlersCompileWrapperModel
     private static HandlerExecutionMode ComputeExecutionMode(HandlersCompileModel h)
     {
         int handlerPipelines = h.PipelineCompileModels.Length;
-        int globalPipelines = h.GlobalPipelineCompileModels.Length;
         int modules = h.ModuleCompileModels.Length;
-
-        // Has global pipelines -> WithGlobalPipelines mode
-        if (globalPipelines > 0)
-            return HandlerExecutionMode.WithGlobalPipelines;
 
         // Has modules -> Generic mode
         if (modules > 0)

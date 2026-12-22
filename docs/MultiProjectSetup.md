@@ -54,6 +54,8 @@ At runtime, the root extension locates all static classes named `SpaceAssemblyRe
 - `RegisterAssemblyServices(IServiceCollection, ServiceLifetime)` BEFORE building the provider.
 - `RegisterAssemblyHandlers(IServiceProvider, SpaceRegistry, bool isSingleton)` AFTER provider creation.
 
+Projects with `[GlobalPipeline]` methods also generate `SpaceGlobalPipelines_<Assembly>.g.cs`. The root collects these before registering handlers, so global pipelines apply to handlers of every project. See `GlobalPipelines.md`.
+
 This keeps per-assembly logic isolated and avoids re-scanning attributes at runtime.
 
 ## 5. Conditional Helper Emission
