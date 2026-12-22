@@ -2,6 +2,7 @@ using Space.Abstraction.Registry.Dispatchers;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Space.Abstraction.Exceptions;
@@ -190,7 +191,17 @@ public class NotificationRegistry(INotificationDispatcher notificationDispatcher
         List<ValueTask> pending = null;
         for (int i = 0; i < handlers.Length; i++)
         {
-            var vt = handlers[i](ctx);
+            ValueTask vt;
+            try
+            {
+                vt = handlers[i](ctx);
+            }
+            catch (Exception ex)
+            {
+                // Handled like an asynchronous failure, so the other listeners still run
+                vt = new ValueTask(Task.FromException(ex));
+            }
+
             if (!vt.IsCompletedSuccessfully)
             {
                 (pending ??= new List<ValueTask>(handlers.Length - i)).Add(vt);
@@ -202,14 +213,24 @@ public class NotificationRegistry(INotificationDispatcher notificationDispatcher
 
         return AwaitAll(pending);
 
+        // Waits for every listener before reporting the first failure: they share the scope and the context
         static async ValueTask AwaitAll(List<ValueTask> list)
         {
+            ExceptionDispatchInfo failure = null;
+
             for (int i = 0; i < list.Count; i++)
             {
-                var vt = list[i];
-                if (!vt.IsCompletedSuccessfully)
-                    await vt.ConfigureAwait(false);
+                try
+                {
+                    await list[i].ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    failure ??= ExceptionDispatchInfo.Capture(ex);
+                }
             }
+
+            failure?.Throw();
         }
     }
 }

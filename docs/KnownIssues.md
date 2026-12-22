@@ -12,6 +12,11 @@
 - Behavior change (Publish): `Publish` also runs the listeners of the event's runtime type. Earlier versions only ran the listeners of the type the event was published as. See `Notifications.md`.
   - Migration: If you publish the same event twice, once as its own type and once as an interface or base type, publish it once as the interface or base type. Otherwise its own listeners run twice.
 
+- Fixed (failures): three cases where a failure was hidden or cleaned up too early.
+  - A void-like handler that returned an already failed or canceled task was reported as successful. The exception now reaches the caller of `Send`.
+  - Parallel `Publish` stopped waiting at the first failure and closed the scope under listeners that were still running. It now starts and waits for all listeners, then throws the first failure.
+  - A handler that threw before returning a task left its scope undisposed.
+
 - Breaking: `HandlerRegistry.Space` (static) is removed. Use `Space` on the handler, pipeline or notification context, or resolve `ISpace` from the service provider.
 
 - Breaking: `ISpace.Send<TRequest, TResponse>` now requires `TRequest : IRequest<TResponse>`.

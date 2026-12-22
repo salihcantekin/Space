@@ -16,10 +16,10 @@ public static class SpaceGeneratorRuntimeHelpers
 
     // Adapt non-generic Task/ValueTask to ValueTask<Nothing>
     public static ValueTask<Nothing> ToNothing(ValueTask task)
-        => task.IsCompleted ? Nothing.ValueTask : Await(task);
+        => task.IsCompletedSuccessfully ? Nothing.ValueTask : Await(task);
 
     public static ValueTask<Nothing> ToNothing(Task task)
-        => task.IsCompleted ? Nothing.ValueTask : Await(task);
+        => task.Status == TaskStatus.RanToCompletion ? Nothing.ValueTask : Await(task);
 
     private static async ValueTask<Nothing> Await(ValueTask task)
     {
