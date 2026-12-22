@@ -81,43 +81,41 @@ public class NotificationRegistry(INotificationDispatcher notificationDispatcher
         if (!listenersByType.TryGetValue(request.GetType(), out var runtime))
             return declared?.Dispatch(ctx, dispatchType) ?? default;
 
-        var pending = runtime.Dispatch(request, ctx.ServiceProvider, ctx.Space, ctx.CancellationToken, dispatchType);
-
-        return declared is null
-            ? pending
-            : Continue(pending, declared, ctx, dispatchType);
-    }
-
-    private ValueTask Continue<TRequest>(ValueTask pending, NotificationListeners<TRequest> declared,
-        NotificationContext<TRequest> ctx, NotificationDispatchType? dispatchType)
-    {
-        if (pending.IsCompletedSuccessfully)
-            return declared.Dispatch(ctx, dispatchType);
+        if (declared is null)
+            return runtime.Dispatch(request, ctx.ServiceProvider, ctx.Space, ctx.CancellationToken, dispatchType);
 
         var isParallel = dispatchType is null ? defaultIsParallel : dispatchType == NotificationDispatchType.Parallel;
 
         return isParallel
-            ? AwaitBoth(pending, declared.Dispatch(ctx, dispatchType))
-            : AwaitThenDispatch(pending, declared, ctx, dispatchType);
+            ? DispatchBothParallel(request, runtime, declared, ctx, dispatchType)
+            : DispatchBothSequential(request, runtime, declared, ctx, dispatchType);
+    }
 
-        static async ValueTask AwaitBoth(ValueTask first, ValueTask second)
+    private static async ValueTask DispatchBothSequential<TRequest>(object request, NotificationListeners runtime,
+        NotificationListeners<TRequest> declared, NotificationContext<TRequest> ctx, NotificationDispatchType? dispatchType)
+    {
+        await runtime.Dispatch(request, ctx.ServiceProvider, ctx.Space, ctx.CancellationToken, dispatchType).ConfigureAwait(false);
+        await declared.Dispatch(ctx, dispatchType).ConfigureAwait(false);
+    }
+
+    // Both groups always start and are always awaited, also when a listener of the other group fails
+    private static async ValueTask DispatchBothParallel<TRequest>(object request, NotificationListeners runtime,
+        NotificationListeners<TRequest> declared, NotificationContext<TRequest> ctx, NotificationDispatchType? dispatchType)
+    {
+        var first = DispatchRuntime();
+
+        try
         {
-            try
-            {
-                await first.ConfigureAwait(false);
-            }
-            finally
-            {
-                await second.ConfigureAwait(false);
-            }
+            await declared.Dispatch(ctx, dispatchType).ConfigureAwait(false);
         }
-
-        static async ValueTask AwaitThenDispatch(ValueTask first, NotificationListeners<TRequest> next,
-            NotificationContext<TRequest> c, NotificationDispatchType? type)
+        finally
         {
             await first.ConfigureAwait(false);
-            await next.Dispatch(c, type).ConfigureAwait(false);
         }
+
+        // async so that a synchronous exception is reported when awaited
+        async ValueTask DispatchRuntime()
+            => await runtime.Dispatch(request, ctx.ServiceProvider, ctx.Space, ctx.CancellationToken, dispatchType).ConfigureAwait(false);
     }
 
     /// <summary>

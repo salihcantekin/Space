@@ -9,6 +9,11 @@
   - Migration: Add `<SpaceGenerateRootAggregator>true</SpaceGenerateRootAggregator>` to your host / composition root `.csproj`. Set `false` (or omit) in feature libraries.
   - Benefit: Enables discovery & registration of handlers/pipelines/modules/notifications across multiple assemblies without duplicate roots or manual DI wiring.
 
+- Behavior change (Publish): `Publish` also runs the listeners of the event's runtime type. Earlier versions only ran the listeners of the type the event was published as. See `Notifications.md`.
+  - Migration: If you publish the same event twice, once as its own type and once as an interface or base type, publish it once as the interface or base type. Otherwise its own listeners run twice.
+
+- Breaking: `HandlerRegistry.Space` (static) is removed. Use `Space` on the handler, pipeline or notification context, or resolve `ISpace` from the service provider.
+
 - Breaking: `ISpace.Send<TRequest, TResponse>` now requires `TRequest : IRequest<TResponse>`.
   - Migration:
     - If your request already implements `IRequest<TRes>`, nothing to change.

@@ -55,6 +55,6 @@ public readonly struct HandlerContextStruct
     public IServiceProvider ServiceProvider { get; }
     public ISpace Space { get; }
 
-    public static HandlerContextStruct Create(IServiceProvider sp, object request, ISpace space, CancellationToken ct)
+    public static HandlerContextStruct Create(IServiceProvider sp, object request, ISpace space, CancellationToken ct = default)
         => new HandlerContextStruct(request, sp, space, ct);
 }

@@ -15,6 +15,8 @@ public class RuntimeTypePublishTests
     public readonly record struct Refunded(Log Log) : IDomainEvent;
     public record Unheard(Log Log) : IDomainEvent;
     public record Gated(Log Log, TaskCompletionSource Gate) : IGatedEvent;
+    public record Failing(Log Log, TaskCompletionSource Gate) : IFailingEvent;
+    public interface IFailingEvent { Log Log { get; } TaskCompletionSource Gate { get; } }
     public interface IGatedEvent { Log Log { get; } TaskCompletionSource Gate { get; } }
 
     public sealed class Log
@@ -45,6 +47,17 @@ public class RuntimeTypePublishTests
 
         [Notification]
         public ValueTask OnAnyGated(NotificationContext<IGatedEvent> ctx) => Write(ctx.Request.Log, "IGatedEvent", ctx.Space);
+
+        // Not async: throws before returning a task
+        [Notification]
+        public ValueTask OnFailing(NotificationContext<Failing> ctx) => throw new InvalidOperationException("listener failed");
+
+        [Notification]
+        public async ValueTask OnAnyFailing(NotificationContext<IFailingEvent> ctx)
+        {
+            await ctx.Request.Gate.Task;
+            ctx.Request.Log.Add("IFailingEvent");
+        }
 
         private static ValueTask Write(Log log, string entry, ISpace space)
         {
@@ -131,6 +144,26 @@ public class RuntimeTypePublishTests
         await space.Publish<object>(null);
 
         Assert.IsEmpty(log.Entries);
+    }
+
+    [TestMethod]
+    [DataRow(NotificationDispatchType.Sequential)]
+    [DataRow(NotificationDispatchType.Parallel)]
+    public async Task FailingRuntimeListener_StopsDeclaredListenersOnlyWhenSequential(NotificationDispatchType dispatchType)
+    {
+        using var provider = Build(ServiceLifetime.Scoped);
+        var log = new Log();
+        IFailingEvent evt = new Failing(log, new TaskCompletionSource());
+
+        var publish = provider.GetRequiredService<ISpace>().Publish(evt, dispatchType).AsTask();
+        var isParallel = dispatchType == NotificationDispatchType.Parallel;
+        Assert.AreEqual(!isParallel, publish.IsCompleted);
+
+        evt.Gate.SetResult();
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => publish);
+
+        string[] expected = isParallel ? ["IFailingEvent"] : [];
+        CollectionAssert.AreEqual(expected, log.Entries);
     }
 
     [TestMethod]
