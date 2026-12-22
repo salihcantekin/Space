@@ -29,6 +29,18 @@ ISpace space = serviceProvider.GetRequiredService<ISpace>();
 await space.Publish(new UserLoggedInSuccessfully("sc"));
 ```
 
+## Which listeners run
+`Publish` looks at the runtime type of the event, so it does not matter whether the variable is typed as the event, an interface, a base class or `object`:
+
+```csharp
+IDomainEvent evt = new UserLoggedInSuccessfully("sc");
+await space.Publish(evt); // runs the UserLoggedInSuccessfully listeners
+```
+
+- Listeners of the runtime type run first, then listeners of the type the event was published as (`IDomainEvent` above), if there are any.
+- Only these two types are considered. Listeners of other base classes or interfaces of the event do not run.
+- With parallel dispatch both groups run concurrently. With sequential dispatch the second group waits for the first.
+
 ## Configuration
 Set the dispatch type during registration:
 ```csharp

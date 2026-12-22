@@ -23,7 +23,12 @@ public sealed class HandlerContext<TRequest> : BaseContext<TRequest>, IDisposabl
 
     public static HandlerContext<TRequest> Create(IServiceProvider sp, TRequest request, CancellationToken ct = default)
     {
-        return HandlerContextPool<TRequest>.Get(request, sp, HandlerRegistry.Space, ct);
+        return Create(sp, request, sp?.GetService(typeof(ISpace)) as ISpace, ct);
+    }
+
+    public static HandlerContext<TRequest> Create(IServiceProvider sp, TRequest request, ISpace space, CancellationToken ct)
+    {
+        return HandlerContextPool<TRequest>.Get(request, sp, space, ct);
     }
 
     public void Dispose()

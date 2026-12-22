@@ -95,3 +95,24 @@ await space.Send(new CreateOp("y"), name: "Alt"); // non-generic Send
 Diagnostic rule `HANDLE014` prevents using non-generic return when `TRequest : IRequest<TNonNothing>`.
 
 See `VoidLikeHandlers.md` for deeper details.
+
+## Lifetime and scopes
+Two options control lifetimes. Both are set in `AddSpace`:
+
+| Option | Applies to | Default |
+|--------|------------|---------|
+| `ServiceLifetime` | Handler, pipeline and notification classes | `Scoped` |
+| `SpaceLifetime` | `ISpace` itself | `Singleton` |
+
+With the defaults, every `Send` and `Publish` opens a new scope, including nested calls through `ctx.Space`. Set `SpaceLifetime` to `Scoped` when handlers should share scoped services (such as a `DbContext`) with the caller:
+
+```csharp
+services.AddSpace(opt => opt.SpaceLifetime = ServiceLifetime.Scoped);
+```
+
+`Send`, `Publish` and nested calls then run in the scope `ISpace` was resolved from, for example the HTTP request scope. Things to know in this mode:
+
+- Resolve `ISpace` from a scope, not from the root provider. In a background service, create a scope first.
+- A singleton cannot take `ISpace` in its constructor. This includes handlers when `ServiceLifetime` is `Singleton`; use `ctx.Space` there.
+- Calls running at the same time in one scope share the same scoped services. Services that are not thread-safe need sequential dispatch.
+- The scope is owned by the caller. Space does not dispose it.

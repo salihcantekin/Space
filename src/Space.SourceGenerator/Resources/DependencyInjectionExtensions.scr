@@ -30,7 +30,7 @@ namespace Space.DependencyInjection
 
         private static IServiceCollection AddSpaceInternal(IServiceCollection services, SpaceOptions options)
         {
-            services.AddSingleton<ISpace, global::Space.DependencyInjection.Space>();
+            services.Add(new ServiceDescriptor(typeof(ISpace), typeof(global::Space.DependencyInjection.Space), options.SpaceLifetime));
             services.AddSingleton<ModuleFactory>();
 
             if (options.NotificationDispatchType == NotificationDispatchType.Parallel)
@@ -64,6 +64,7 @@ namespace Space.DependencyInjection
             {
                 var registry = new SpaceRegistry(sp);
                 registry.HandlerLifetime = options.ServiceLifetime;
+                registry.SpaceLifetime = options.SpaceLifetime;
                 bool isSingleton = options.ServiceLifetime == ServiceLifetime.Singleton;
 
                 {{ for n in Notifications }}
