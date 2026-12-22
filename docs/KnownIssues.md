@@ -1,5 +1,9 @@
 # Known Issues / Breaking Changes
 
+- Behavior change (Global pipelines): `[GlobalPipeline]` methods now apply to handlers in every project of a multi-project solution. Earlier versions applied them only to handlers in the same project.
+  - Module attributes such as `[RetryModule]` now also run on root project handlers that have a global pipeline. They were ignored before, so such handlers can start to retry or cache.
+  - Migration: Upgrade the root project and all libraries together. In multi-project solutions, check that generic global pipelines are meant for all handlers, or limit them with a type constraint. See `GlobalPipelines.md`.
+
 - Breaking (Packaging shift): The Space.SourceGenerator analyzer now ships with `Space.Abstraction`. `Space.DependencyInjection` only contains DI extensions and runtime implementations.
   - Migration: Add `Space.Abstraction` to EVERY project that uses Space attributes. For host/root projects that use DI, also reference `Space.DependencyInjection`. Remove any direct `Space.SourceGenerator` references.
   - Root aggregator project MUST reference BOTH packages. Satellite libraries typically only need `Space.Abstraction`.
@@ -8,9 +12,6 @@
 - Breaking (Multi-Project Root Aggregator): A new MSBuild property `<SpaceGenerateRootAggregator>` controls which project generates the root dependency injection aggregator (`DependencyInjectionExtensions.g.cs`). Other projects now generate lightweight `SpaceAssemblyRegistration_<Assembly>.g.cs` files. You MUST set this property to `true` in exactly one root project when using multiple handler class libraries. See `MultiProjectSetup.md`.
   - Migration: Add `<SpaceGenerateRootAggregator>true</SpaceGenerateRootAggregator>` to your host / composition root `.csproj`. Set `false` (or omit) in feature libraries.
   - Benefit: Enables discovery & registration of handlers/pipelines/modules/notifications across multiple assemblies without duplicate roots or manual DI wiring.
-
-- Behavior change (Global pipelines): `[GlobalPipeline]` methods now apply to handlers in every project of a multi-project solution. Earlier versions applied them only to handlers in the same project.
-  - Migration: Nothing to change for single-project solutions. In multi-project solutions, check that generic global pipelines are meant for all handlers, or limit them with a type constraint. See `GlobalPipelines.md`.
 
 - Breaking: `ISpace.Send<TRequest, TResponse>` now requires `TRequest : IRequest<TResponse>`.
   - Migration:

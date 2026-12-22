@@ -29,6 +29,9 @@ public class HandlersCompileWrapperModel
     // Set by generator per-compilation
     public bool IsRootAggregator { get; set; }
     public string AssemblyName { get; set; }
+    // Referenced libraries that use Space. The root loads them, because the compiler drops references whose types are never named.
+    public string[] ReferencedSpaceAssemblies { get; set; } = [];
+
     public string SafeAssemblyName => Generators.DependencyInjectionGenerator.Sanitize(AssemblyName);
 
     public HashSet<HandlersCompileModel> Handlers => handlerCompileModels;
@@ -180,10 +183,9 @@ public class HandlersCompileWrapperModel
             .GroupBy(h => (h.RequestParameterTypeName, h.ReturnTypeName))
             .SelectMany(g => g.OrderBy(h => h.IsDefault ? 1 : 0))];
 
-        // A method with a single type parameter has no concrete request type to match, so it is left out.
         // Type-specific pipelines come before generic ones when their order is equal.
         OrderedGlobalPipelines = [.. globalPipelineCompileModels
-            .Where(gp => gp.IsGeneric || !gp.HasOpenRequestType)
+            .Where(gp => !gp.IsUnsupportedGeneric)
             .OrderBy(gp => gp.ExecutionStage)
             .ThenBy(gp => gp.Order)
             .ThenBy(gp => gp.IsGeneric ? 1 : 0)];

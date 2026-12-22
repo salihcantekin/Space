@@ -49,7 +49,7 @@ public sealed class GlobalPipelineCollector<TRequest, TResponse>
     /// <summary>
     /// Adds a generic pipeline method that has type constraints. Ignored for handlers that do not satisfy them.
     /// </summary>
-    public void AddConstrained<TPipeline>(int order, int executionStage, string methodName)
+    public void AddConstrained<TPipeline>(int order, int executionStage, string methodName, bool isRequestTypeFirst)
     {
         var definition = typeof(TPipeline)
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
@@ -61,7 +61,9 @@ public sealed class GlobalPipelineCollector<TRequest, TResponse>
         MethodInfo method;
         try
         {
-            method = definition.MakeGenericMethod(typeof(TRequest), typeof(TResponse));
+            method = isRequestTypeFirst
+                ? definition.MakeGenericMethod(typeof(TRequest), typeof(TResponse))
+                : definition.MakeGenericMethod(typeof(TResponse), typeof(TRequest));
         }
         catch (ArgumentException)
         {

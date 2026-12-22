@@ -38,6 +38,11 @@ namespace Space.DependencyInjection
             else
                 services.AddSingleton<INotificationDispatcher, SequentialNotificationDispatcher>();
 
+            // Libraries whose types are never named in code are not loaded by the runtime on their own
+            {{ for name in ReferencedSpaceAssemblies }}
+            LoadLibrary("{{ name }}");
+            {{ end }}
+
             var registrationTypes = AppDomain.CurrentDomain.GetAssemblies()
                 .SelectMany(a => SafeGetTypes(a))
                 .Where(t => t.IsClass && t.IsAbstract && t.IsSealed && t.Name.StartsWith("SpaceAssemblyRegistration_", StringComparison.Ordinal))
@@ -173,6 +178,12 @@ namespace Space.DependencyInjection
             });
 
             return services;
+        }
+
+        private static void LoadLibrary(string name)
+        {
+            // Referenced for compilation only, so it is not part of the application
+            try { Assembly.Load(new AssemblyName(name)); } catch (System.IO.FileNotFoundException) { }
         }
 
         private static System.Collections.Generic.IEnumerable<Type> SafeGetTypes(Assembly a)

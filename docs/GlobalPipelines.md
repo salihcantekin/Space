@@ -277,7 +277,8 @@ public async ValueTask<TResponse> Validate<TRequest, TResponse>(
 }
 ```
 
-- Libraries must be compiled with this version or later to offer their global pipelines to other projects.
+- Rebuild the root project and all libraries with the same Space version. A library built with this version needs a root of this version, otherwise its global pipelines do not run. A library built with an earlier version keeps its global pipelines to itself.
+- Libraries referenced by the root project are loaded automatically. Pass plugin assemblies that are not referenced to `AddSpace(assembly)`.
 
 > Changed behavior: earlier versions applied a global pipeline only to handlers in its own project.
 

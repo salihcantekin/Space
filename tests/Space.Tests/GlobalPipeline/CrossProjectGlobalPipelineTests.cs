@@ -52,7 +52,7 @@ public class CrossProjectGlobalPipelineTests
     private static ServiceProvider Build(ServiceLifetime lifetime)
     {
         var services = new ServiceCollection();
-        services.AddSpace(opt => opt.ServiceLifetime = lifetime, typeof(FeatureHandlers).Assembly, typeof(SharedPipelines).Assembly);
+        services.AddSpace(opt => opt.ServiceLifetime = lifetime);
         return services.BuildServiceProvider();
     }
 
@@ -73,8 +73,8 @@ public class CrossProjectGlobalPipelineTests
     [DataRow(ServiceLifetime.Singleton)]
     public async Task LibraryHandlers_GetGlobalPipelinesOfRootAndOtherLibraries(ServiceLifetime lifetime)
     {
-        await AssertTrace(lifetime, t => new LightReq(t), null, "root", "shared", "feature", "handler");
-        await AssertTrace(lifetime, t => new ExactReq(t), null, "root", "shared", "shared exact", "feature", "handler");
+        await AssertTrace(lifetime, t => new LightReq(t), null, "root", "shared", "feature", "unnamed", "handler");
+        await AssertTrace(lifetime, t => new ExactReq(t), null, "root", "shared", "shared exact", "feature", "unnamed", "handler");
     }
 
     [TestMethod]
@@ -82,14 +82,14 @@ public class CrossProjectGlobalPipelineTests
     [DataRow(ServiceLifetime.Singleton)]
     public async Task LibraryHandlers_KeepTheirOwnPipelinesInOrder(ServiceLifetime lifetime)
     {
-        await AssertTrace(lifetime, t => new OnePipelineReq(t), "one", "root", "shared", "feature", "own A", "handler");
-        await AssertTrace(lifetime, t => new TwoPipelinesReq(t), "two", "root", "shared", "feature", "own A", "own B", "handler");
-        await AssertTrace(lifetime, t => new ThreePipelinesReq(t), "three", "root", "shared", "feature", "own A", "own B", "own C", "handler");
+        await AssertTrace(lifetime, t => new OnePipelineReq(t), "one", "root", "shared", "feature", "unnamed", "own A", "handler");
+        await AssertTrace(lifetime, t => new TwoPipelinesReq(t), "two", "root", "shared", "feature", "unnamed", "own A", "own B", "handler");
+        await AssertTrace(lifetime, t => new ThreePipelinesReq(t), "three", "root", "shared", "feature", "unnamed", "own A", "own B", "own C", "handler");
     }
 
     [TestMethod]
     public async Task RootHandlers_GetGlobalPipelinesOfLibraries()
-        => await AssertTrace(ServiceLifetime.Scoped, t => new RootReq(t), null, "root", "shared", "feature", "handler");
+        => await AssertTrace(ServiceLifetime.Scoped, t => new RootReq(t), null, "root", "shared", "feature", "unnamed", "handler");
 
     [TestMethod]
     public async Task VoidLikeHandlers_GetGlobalPipelines()
@@ -99,7 +99,7 @@ public class CrossProjectGlobalPipelineTests
 
         await provider.GetRequiredService<ISpace>().Send(new VoidReq(trace));
 
-        CollectionAssert.AreEqual(new[] { "root", "shared", "feature", "handler" }, trace);
+        CollectionAssert.AreEqual(new[] { "root", "shared", "feature", "unnamed", "handler" }, trace);
     }
 
     [TestMethod]
@@ -108,5 +108,5 @@ public class CrossProjectGlobalPipelineTests
 
     [TestMethod]
     public async Task HandlerModules_StillRunWithGlobalPipelines()
-        => await AssertTrace(ServiceLifetime.Scoped, t => new RetriedReq(t), null, "root", "shared", "feature", "handler", "handler");
+        => await AssertTrace(ServiceLifetime.Scoped, t => new RetriedReq(t), null, "root", "shared", "feature", "unnamed", "handler", "handler");
 }

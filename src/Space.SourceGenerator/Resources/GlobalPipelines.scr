@@ -14,10 +14,10 @@ namespace Space.DependencyInjection
         {
             {{~ for gp in OrderedGlobalPipelines ~}}
             {{~   if gp.IsConstrained ~}}
-            pipelines.AddConstrained<{{ gp.ClassFullName }}>({{ gp.Order }}, {{ gp.ExecutionStage }}, "{{ gp.MethodName }}");
+            pipelines.AddConstrained<{{ gp.ClassFullName }}>({{ gp.Order }}, {{ gp.ExecutionStage }}, "{{ gp.MethodName }}", isRequestTypeFirst: {{ gp.IsRequestTypeFirst }});
             {{~   else if gp.IsGeneric ~}}
             pipelines.Add<{{ gp.ClassFullName }}>({{ gp.Order }}, {{ gp.ExecutionStage }},
-                (pipe, ctx, next) => {{ if gp.IsValueTask }}pipe.{{ gp.MethodName }}<TRequest, TResponse>(ctx, next){{ else }}SpaceGeneratorRuntimeHelpers.VT(pipe.{{ gp.MethodName }}<TRequest, TResponse>(ctx, next)){{ end }});
+                (pipe, ctx, next) => {{ if gp.IsValueTask }}pipe.{{ gp.MethodName }}<{{ gp.TypeArguments }}>(ctx, next){{ else }}SpaceGeneratorRuntimeHelpers.VT(pipe.{{ gp.MethodName }}<{{ gp.TypeArguments }}>(ctx, next)){{ end }});
             {{~   else ~}}
             pipelines.AddFor<{{ gp.ClassFullName }}, {{ gp.RequestParameterTypeName }}, {{ gp.ReturnTypeName }}>({{ gp.Order }}, {{ gp.ExecutionStage }},
                 (pipe, ctx, next) => {{ if gp.IsValueTask }}pipe.{{ gp.MethodName }}(ctx, next){{ else }}SpaceGeneratorRuntimeHelpers.VT(pipe.{{ gp.MethodName }}(ctx, next)){{ end }});
