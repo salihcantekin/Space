@@ -16,6 +16,8 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
     private Dictionary<TypePairKey, object> handlerMapByType = new(TypePairKeyComparer.Instance);
     private Dictionary<TypePairKey, List<GlobalPipelineContainerInternal>> globalPipelineMap = new(TypePairKeyComparer.Instance);
     
+    private readonly List<IGlobalPipelineSource> globalPipelineSources = [];
+
     private ReadOnlyDictionary<HandlerKey, object> readOnlyHandlerMap;
     private ReadOnlyDictionary<TypePairKey, object> readOnlyHandlerMapByType;
     private ReadOnlyDictionary<TypePairKey, List<GlobalPipelineContainerInternal>> readOnlyGlobalPipelineMap;
@@ -93,7 +95,7 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
         var typeKey = CreateTypePairKey<TRequest, TResponse>();
 
         // Gather global pipelines for this (TRequest, TResponse) pair
-        var globalPipelines = GetGlobalPipelinesForType<TRequest, TResponse>();
+        var globalPipelines = CollectGlobalPipelines<TRequest, TResponse>();
 
         object entryObj;
         // Choose specialized handler entry based on lifetime
@@ -121,6 +123,12 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
         if (isSealed)
             throw new InvalidOperationException("Registration is sealed. No more handlers can be registered.");
 
+        if (CollectGlobalPipelines<TRequest, TResponse>() is { Count: > 0 } globalPipelines)
+        {
+            RegisterEntryWithGlobalPipelines(invoker, name, [], globalPipelines);
+            return;
+        }
+
         var key = CreateKey<TRequest, TResponse>(name);
         var typeKey = CreateTypePairKey<TRequest, TResponse>();
 
@@ -140,6 +148,12 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
     {
         if (isSealed)
             throw new InvalidOperationException("Registration is sealed. No more handlers can be registered.");
+
+        if (CollectGlobalPipelines<TRequest, TResponse>() is { Count: > 0 } globalPipelines)
+        {
+            RegisterEntryWithGlobalPipelines(invoker, name, InOrder(pipeline), globalPipelines);
+            return;
+        }
 
         var key = CreateKey<TRequest, TResponse>(name);
         var typeKey = CreateTypePairKey<TRequest, TResponse>();
@@ -161,6 +175,12 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
     {
         if (isSealed)
             throw new InvalidOperationException("Registration is sealed. No more handlers can be registered.");
+
+        if (CollectGlobalPipelines<TRequest, TResponse>() is { Count: > 0 } globalPipelines)
+        {
+            RegisterEntryWithGlobalPipelines(invoker, name, InOrder(pipeline1, pipeline2), globalPipelines);
+            return;
+        }
 
         var key = CreateKey<TRequest, TResponse>(name);
         var typeKey = CreateTypePairKey<TRequest, TResponse>();
@@ -184,6 +204,12 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
         if (isSealed)
             throw new InvalidOperationException("Registration is sealed. No more handlers can be registered.");
 
+        if (CollectGlobalPipelines<TRequest, TResponse>() is { Count: > 0 } globalPipelines)
+        {
+            RegisterEntryWithGlobalPipelines(invoker, name, InOrder(pipeline1, pipeline2, pipeline3), globalPipelines);
+            return;
+        }
+
         var key = CreateKey<TRequest, TResponse>(name);
         var typeKey = CreateTypePairKey<TRequest, TResponse>();
 
@@ -205,6 +231,17 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
         if (isSealed)
             throw new InvalidOperationException("Registration is sealed. No more handlers can be registered.");
 
+        // The caller's own list comes from libraries generated before global pipelines were shared between assemblies
+        RegisterEntryWithGlobalPipelines(invoker, name, pipelines,
+            [.. globalPipelines ?? [], .. CollectGlobalPipelines<TRequest, TResponse>()]);
+    }
+
+    private void RegisterEntryWithGlobalPipelines<TRequest, TResponse>(
+        HandlerInvoker<TRequest, TResponse> invoker,
+        string name,
+        IEnumerable<(PipelineConfig config, PipelineInvoker<TRequest, TResponse> invoker)> pipelines,
+        IEnumerable<(GlobalPipelineConfig config, PipelineInvoker<TRequest, TResponse> invoker)> globalPipelines)
+    {
         var key = CreateKey<TRequest, TResponse>(name);
         var typeKey = CreateTypePairKey<TRequest, TResponse>();
 
@@ -250,6 +287,35 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
 
         list.Add(new GlobalPipelineContainerInternal(config, invoker));
     }
+
+    /// <summary>
+    /// Adds the global pipelines of an assembly. Applies to handlers registered after this call.
+    /// </summary>
+    public void RegisterGlobalPipelineSource(IGlobalPipelineSource source)
+    {
+        if (isSealed)
+            throw new InvalidOperationException("Registration is sealed. No more global pipelines can be registered.");
+
+        globalPipelineSources.Add(source);
+    }
+
+    // Single place that decides which global pipelines a handler gets
+    private List<(GlobalPipelineConfig config, PipelineInvoker<TRequest, TResponse> invoker)> CollectGlobalPipelines<TRequest, TResponse>()
+    {
+        var collector = new GlobalPipelineCollector<TRequest, TResponse>(serviceProvider, HandlerLifetime == ServiceLifetime.Singleton);
+
+        foreach (var source in globalPipelineSources)
+            source.Collect(collector);
+
+        collector.Pipelines.AddRange(GetGlobalPipelinesForType<TRequest, TResponse>());
+
+        return collector.Pipelines;
+    }
+
+    // Keeps the given order when pipelines are merged with others
+    private static IEnumerable<(PipelineConfig config, PipelineInvoker<TRequest, TResponse> invoker)> InOrder<TRequest, TResponse>(
+        params PipelineInvoker<TRequest, TResponse>[] pipelines)
+        => pipelines.Select((p, i) => (new PipelineConfig(i), p));
 
     private IEnumerable<(GlobalPipelineConfig config, PipelineInvoker<TRequest, TResponse> invoker)> GetGlobalPipelinesForType<TRequest, TResponse>()
     {

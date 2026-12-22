@@ -11,18 +11,25 @@ internal class DependencyInjectionGenerator
 {
     private const string dependencyInjectionFilePath = "Resources/DependencyInjectionExtensions.scr";
     private const string assemblyRegistrationFilePath = "Resources/AssemblyRegistration.scr"; // new
+    private const string globalPipelinesFilePath = "Resources/GlobalPipelines.scr";
 
     public static void Generate(SourceProductionContext spc, HandlersCompileWrapperModel model)
     {
         string templatePath = model.IsRootAggregator ? dependencyInjectionFilePath : assemblyRegistrationFilePath;
-        var t = Template.Parse(EmbeddedResource.GetContent(templatePath), templatePath);
-        var text = t.Render(model, member => member.Name);
+        var hintName = model.IsRootAggregator ? "DependencyInjectionExtensions.g.cs" : $"SpaceAssemblyRegistration_{model.SafeAssemblyName}.g.cs";
+        AddSource(spc, model, templatePath, hintName);
 
-        var hintName = model.IsRootAggregator ? "DependencyInjectionExtensions.g.cs" : $"SpaceAssemblyRegistration_{Sanitize(model.AssemblyName)}.g.cs";
-        spc.AddSource(hintName, SourceText.From(text, Encoding.UTF8));
+        if (model.OrderedGlobalPipelines.Count > 0)
+            AddSource(spc, model, globalPipelinesFilePath, $"SpaceGlobalPipelines_{model.SafeAssemblyName}.g.cs");
     }
 
-    private static string Sanitize(string assemblyName)
+    private static void AddSource(SourceProductionContext spc, HandlersCompileWrapperModel model, string templatePath, string hintName)
+    {
+        var template = Template.Parse(EmbeddedResource.GetContent(templatePath), templatePath);
+        spc.AddSource(hintName, SourceText.From(template.Render(model, member => member.Name), Encoding.UTF8));
+    }
+
+    internal static string Sanitize(string assemblyName)
     {
         if (string.IsNullOrEmpty(assemblyName)) return "Unknown";
         var sb = new StringBuilder(assemblyName.Length);

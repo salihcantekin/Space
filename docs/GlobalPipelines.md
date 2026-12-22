@@ -258,17 +258,41 @@ public class TypedGlobalPipeline
 }
 ```
 
+## Multiple Projects
+
+Global pipelines apply to handlers in every project, not only the one they are declared in. A pipeline in the root project or in a shared library also runs for handlers in other libraries, and the other way around. Setup is the same as in [MultiProjectSetup.md](MultiProjectSetup.md): one root project, and every library that contains Space attributes references `Space.Abstraction`.
+
+- `ExecutionStage` and `Order` are compared across all projects. When they are equal, pipelines of the root project run first, then libraries by assembly name.
+- To limit a generic pipeline to some requests, add a type constraint. Handlers that do not satisfy it are skipped:
+
+```csharp
+[GlobalPipeline(Order = 60)]
+public async ValueTask<TResponse> Validate<TRequest, TResponse>(
+    PipelineContext<TRequest> ctx,
+    PipelineDelegate<TRequest, TResponse> next)
+    where TRequest : IValidatable
+{
+    ctx.Request.Validate();
+    return await next(ctx);
+}
+```
+
+- Rebuild the root project and all libraries with the same Space version. A library built with this version needs a root of this version, otherwise its global pipelines do not run. A library built with an earlier version keeps its global pipelines to itself.
+- Libraries referenced by the root project are loaded automatically. Pass plugin assemblies that are not referenced to `AddSpace(assembly)`.
+
+> Changed behavior: earlier versions applied a global pipeline only to handlers in its own project.
+
 ## Performance Considerations
 
 ### Zero Overhead When Disabled
 
-When no global pipelines are registered in the system, there is **zero performance overhead**. The Space framework detects this at build time and generates optimized code paths that bypass global pipeline checks entirely.
+When no global pipelines are registered in the system, there is **zero performance overhead**. The Space framework detects this when handlers are registered and uses optimized code paths that bypass global pipeline checks entirely.
 
 ### Minimal Overhead When Enabled
 
 Global pipelines are composed into the handler execution chain at registration time, not runtime. This means:
 
-- **No reflection** at runtime
+- **No reflection** when handling a request
 - **No dynamic dispatch**
 - **Single composed delegate** for the entire pipeline chain
 - **Inline execution** similar to regular pipelines

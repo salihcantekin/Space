@@ -64,6 +64,25 @@ internal static class GlobalPipelineScanner
         return (taskNameFallback, respTypeNameFallback, voidLikeFallback);
     }
 
+    // Generic pipelines have two type parameters, used as PipelineContext<TRequest> and PipelineDelegate<TRequest, TResponse>
+    internal static (bool isGeneric, bool isRequestTypeFirst) GetGenericShape(IMethodSymbol method)
+    {
+        if (method.TypeParameters.Length == 2
+            && method.Parameters.Length == 2
+            && method.Parameters[1].Type is INamedTypeSymbol { TypeArguments.Length: 2 } next
+            && next.TypeArguments[0] is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } request
+            && next.TypeArguments[1] is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } response
+            && request.Ordinal != response.Ordinal)
+        {
+            return (true, request.Ordinal == 0);
+        }
+
+        return (false, true);
+    }
+
+    private static bool HasConstraint(ITypeParameterSymbol p)
+        => p.HasReferenceTypeConstraint || p.HasValueTypeConstraint || p.HasConstructorConstraint || p.ConstraintTypes.Length > 0;
+
     public static IEnumerable<GlobalPipelineCompileModel> ScanGlobalPipelines(INamedTypeSymbol classSymbol, IMethodSymbol methodSymbol)
     {
         var globalPipelineAttr = methodSymbol.GetGlobalPipelineAttribute();
@@ -71,7 +90,9 @@ internal static class GlobalPipelineScanner
             yield break;
 
         // Check if method is generic (has TRequest, TResponse type parameters)
-        bool isGeneric = methodSymbol.TypeParameters.Length >= 2;
+        var (isGeneric, isRequestTypeFirst) = GetGenericShape(methodSymbol);
+
+        bool isConstrained = isGeneric && methodSymbol.TypeParameters.Any(HasConstraint);
 
         // nameof(GlobalPipelineAttribute.Order)
         var orderStr = globalPipelineAttr.GetAttributeArgument("Order");
@@ -99,6 +120,9 @@ internal static class GlobalPipelineScanner
             ReturnTypeName = respType,
             IsVoidLike = voidLike,
             IsGeneric = isGeneric,
+            IsConstrained = isConstrained,
+            IsUnsupportedGeneric = !isGeneric && methodSymbol.TypeParameters.Length > 0,
+            IsRequestTypeFirst = isRequestTypeFirst,
             Order = order,
             ExecutionStage = executionStage,
             Properties = globalPipelineAttr.GetProperties()

@@ -47,7 +47,7 @@ namespace Space.DependencyInjection
                 registry, sp, isSingleton, "{{ h.HandlerName }}",
                 (inst, ctx) => {{ if h.IsVoidLike }}SpaceGeneratorRuntimeHelpers.ToNothing(inst.{{ h.MethodName }}(ctx)){{ else }}{{ if h.IsValueTask }}inst.{{ h.MethodName }}(ctx){{ else }}SpaceGeneratorRuntimeHelpers.VT(inst.{{ h.MethodName }}(ctx)){{ end }}{{ end }});
             {{   else if h.HasSinglePipeline }}
-            // Single pipeline handler - using SinglePipelineEntry (no global pipelines)
+            // Single pipeline handler - using SinglePipelineEntry
             {
                 {{   $p = h.PipelineCompileModels[0] }}
                 var pipe = SpaceRegistrationHelpers.CreatePipelineInvoker<{{ $p.ClassFullName }}, {{ h.RequestParameterTypeName }}, {{ h.ReturnTypeName }}>(
@@ -59,7 +59,7 @@ namespace Space.DependencyInjection
                     pipe);
             }
             {{   else if h.HasTwoPipelines }}
-            // Two pipelines handler - using TwoPipelinesEntry (no global pipelines)
+            // Two pipelines handler - using TwoPipelinesEntry
             {
                 var allPipes = new PipelineInvoker<{{ h.RequestParameterTypeName }}, {{ h.ReturnTypeName }}>[] {
                 {{   for p in h.PipelineCompileModels }}
@@ -74,7 +74,7 @@ namespace Space.DependencyInjection
                     allPipes[0], allPipes[1]);
             }
             {{   else if h.HasThreePipelines }}
-            // Three pipelines handler - using ThreePipelinesEntry (no global pipelines)
+            // Three pipelines handler - using ThreePipelinesEntry
             {
                 var allPipes = new PipelineInvoker<{{ h.RequestParameterTypeName }}, {{ h.ReturnTypeName }}>[] {
                 {{   for p in h.PipelineCompileModels }}
@@ -89,7 +89,7 @@ namespace Space.DependencyInjection
                     allPipes[0], allPipes[1], allPipes[2]);
             }
             {{   else }}
-            // Generic handler (4+ pipelines, modules, or global pipelines)
+            // Generic handler (4+ pipelines or modules)
             {
                 var pipelines = new System.Collections.Generic.List<(PipelineConfig, PipelineInvoker<{{ h.RequestParameterTypeName }}, {{ h.ReturnTypeName }}>)>();
                 {{   for p in h.PipelineCompileModels }}
@@ -100,12 +100,6 @@ namespace Space.DependencyInjection
                 {{   end }}
 
                 var globalPipelines = new System.Collections.Generic.List<(GlobalPipelineConfig, PipelineInvoker<{{ h.RequestParameterTypeName }}, {{ h.ReturnTypeName }}>)>();
-                {{   for gp in h.GlobalPipelineCompileModels }}
-                globalPipelines.Add((new GlobalPipelineConfig(){ Order = {{ gp.Order }}, ExecutionStage = {{ gp.ExecutionStage }} },
-                    SpaceRegistrationHelpers.CreatePipelineInvoker<{{ gp.ClassFullName }}, {{ h.RequestParameterTypeName }}, {{ h.ReturnTypeName }}>(
-                        sp, isSingleton,
-                        (gpipe, ctx, next) => {{ if gp.IsVoidLike }}SpaceGeneratorRuntimeHelpers.ToNothing({{ if gp.IsValueTask }}gpipe.{{ gp.MethodName }}(ctx, next).AsTask(){{ else }}gpipe.{{ gp.MethodName }}(ctx, next){{ end }}){{ else }}{{ if gp.IsValueTask }}gpipe.{{ gp.MethodName }}(ctx, next){{ else }}SpaceGeneratorRuntimeHelpers.VT(gpipe.{{ gp.MethodName }}(ctx, next)){{ end }}{{ end }})));
-                {{   end }}
 
                 SpaceRegistrationHelpers.RegisterHandlerWithGlobalPipelines<{{ h.ClassFullName }}, {{ h.RequestParameterTypeName }}, {{ h.ReturnTypeName }}>(
                     registry, sp, isSingleton, "{{ h.HandlerName }}",

@@ -24,6 +24,25 @@ public record GlobalPipelineCompileModel : BaseCompileModel
     /// </summary>
     public bool IsGeneric { get; set; }
 
+    /// <summary>
+    /// True when the type parameters are not exactly the request and the response type.
+    /// Such a method cannot be matched to handlers and is reported as a warning.
+    /// </summary>
+    public bool IsUnsupportedGeneric { get; set; }
+
+    /// <summary>
+    /// False for generic methods that declare the response type parameter first
+    /// </summary>
+    public bool IsRequestTypeFirst { get; set; } = true;
+
+    public string TypeArguments => IsRequestTypeFirst ? "TRequest, TResponse" : "TResponse, TRequest";
+
+    /// <summary>
+    /// True for a generic method with constraints. It only applies to handlers that satisfy them,
+    /// which is decided when handlers are registered.
+    /// </summary>
+    public bool IsConstrained { get; set; }
+
     public bool IsTask => ReturnTaskTypeName.IsTask();
 
     public bool IsValueTask => ReturnTaskTypeName.IsValueTask();

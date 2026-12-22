@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Space.SourceGenerator.Compile;
+using Space.SourceGenerator.Scanning;
 using System.Linq;
 
 namespace Space.SourceGenerator.Diagnostics.Rules;
@@ -36,6 +37,13 @@ public class GlobalPipelineAttributeRule : IDiagnosticRule
 
                     if (!hasGlobalPipelineAttr)
                         continue;
+
+                    if (methodSymbol.TypeParameters.Length > 0 && !GlobalPipelineScanner.GetGenericShape(methodSymbol).isGeneric)
+                    {
+                        ReportDiagnostic(context, methodNode, "GLOBALPIPELINE030",
+                            "This global pipeline is not applied to any handler. A generic method must have exactly two type parameters, used as PipelineContext<TRequest> and PipelineDelegate<TRequest, TResponse>.",
+                            DiagnosticSeverity.Warning);
+                    }
 
                     // Check if class implements IGlobalPipeline<TRequest, TResponse>
                     var implementsInterface = classSymbol.AllInterfaces
@@ -182,10 +190,11 @@ public class GlobalPipelineAttributeRule : IDiagnosticRule
         }
     }
 
-    private void ReportDiagnostic(SourceProductionContext context, MethodDeclarationSyntax methodNode, string id, string message)
+    private void ReportDiagnostic(SourceProductionContext context, MethodDeclarationSyntax methodNode, string id, string message,
+        DiagnosticSeverity severity = DiagnosticSeverity.Error)
     {
         var diagnostic = Diagnostic.Create(
-            new DiagnosticDescriptor(id, "Invalid GlobalPipeline Method Signature", message, "Usage", DiagnosticSeverity.Error, true),
+            new DiagnosticDescriptor(id, "Invalid GlobalPipeline Method Signature", message, "Usage", severity, true),
             methodNode.GetLocation());
         context.ReportDiagnostic(diagnostic);
     }

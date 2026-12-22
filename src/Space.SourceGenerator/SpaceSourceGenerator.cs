@@ -141,6 +141,16 @@ public sealed class SpaceSourceGenerator : IIncrementalGenerator
             if (hasErrors)
                 return;
 
+            if (model.IsRootAggregator)
+            {
+                model.ReferencedSpaceAssemblies = [.. compilation.SourceModule.ReferencedAssemblySymbols
+                    .Where(a => a.Name != "Space.DependencyInjection"
+                             && a.Modules.Any(m => m.ReferencedAssemblies.Any(r => r.Name == "Space.Abstraction")))
+                    .Select(a => a.Name)
+                    .Distinct()
+                    .OrderBy(n => n, System.StringComparer.Ordinal)];
+            }
+
             // Multiple root diagnostic: if this project is root and a referenced assembly already exposes the generated root type.
             if (model.IsRootAggregator)
             {
