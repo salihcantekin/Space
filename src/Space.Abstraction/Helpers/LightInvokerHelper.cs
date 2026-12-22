@@ -20,7 +20,7 @@ public static class LightInvokerHelper
             ? singletonInstance
             : (THandler)lctx.ServiceProvider.GetService(typeof(THandler));
 
-        var ctx = HandlerContext<TReq>.Create(lctx.ServiceProvider, lctx.Request, lctx.CancellationToken);
+        var ctx = HandlerContext<TReq>.Create(lctx.ServiceProvider, lctx.Request, lctx.Space, lctx.CancellationToken);
         var vt = body(handler, ctx);
 
         if (vt.IsCompletedSuccessfully)

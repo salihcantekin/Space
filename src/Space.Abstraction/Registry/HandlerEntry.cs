@@ -240,7 +240,7 @@ public partial class SpaceRegistry
             
             if (lightInvoker == null)
             {
-                var ctxDbg = HandlerContext<TRequest>.Create(sp, request, ct);
+                var ctxDbg = HandlerContext<TRequest>.Create(sp, request, space, ct);
                 return handlerInvoker(ctxDbg).AwaitAndReturnHandlerInvoke(ctxDbg);
             }
             

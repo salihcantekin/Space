@@ -20,9 +20,6 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
     private ReadOnlyDictionary<TypePairKey, object> readOnlyHandlerMapByType;
     private ReadOnlyDictionary<TypePairKey, List<GlobalPipelineContainerInternal>> readOnlyGlobalPipelineMap;
     private bool isSealed = false;
-    private ISpace space;
-
-    public static ISpace Space { get; private set; }
 
     // New: lifetime from SpaceRegistry to choose specialized entries
     public ServiceLifetime HandlerLifetime { get; set; } = ServiceLifetime.Scoped;
@@ -356,10 +353,6 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
 
         var key = CreateKey<TRequest, TResponse>(name);
 
-        // Micro-optimization: cache ISpace instance once per registry
-        space ??= execProvider.GetService<ISpace>();
-        Space ??= space;
-
         if (readOnlyHandlerMap.TryGetValue(key, out var handlerObj) && handlerObj is SpaceRegistry.HandlerEntry<TRequest, TResponse> entry)
         {
             return entry.Invoke(ctx);
@@ -389,13 +382,16 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
     }
 
     public ValueTask<object> DispatchHandler(object request, string name = "", CancellationToken ct = default)
-        => DispatchHandlerInternal(request, name, null, serviceProvider, ct);
+        => DispatchHandlerInternal(request, name, null, serviceProvider, null, ct);
 
     public ValueTask<object> DispatchHandler(object request, string name, IServiceProvider executionProvider, CancellationToken ct = default)
-        => DispatchHandlerInternal(request, name, null, executionProvider ?? serviceProvider, ct);
+        => DispatchHandlerInternal(request, name, null, executionProvider ?? serviceProvider, null, ct);
 
     public ValueTask<object> DispatchHandler(object request, string name, Type responseType, IServiceProvider executionProvider, CancellationToken ct = default)
-        => DispatchHandlerInternal(request, name, responseType, executionProvider ?? serviceProvider, ct);
+        => DispatchHandlerInternal(request, name, responseType, executionProvider ?? serviceProvider, null, ct);
+
+    internal ValueTask<object> DispatchHandler(object request, string name, Type responseType, IServiceProvider executionProvider, ISpace space, CancellationToken ct)
+        => DispatchHandlerInternal(request, name, responseType, executionProvider ?? serviceProvider, space, ct);
 
     public ValueTask<TResponse> DispatchHandler<TRequest, TResponse>(object request, string name, IServiceProvider executionProvider, CancellationToken ct = default)
     {
@@ -406,15 +402,15 @@ public sealed class HandlerRegistry(IServiceProvider serviceProvider)
         return DispatchHandler<TRequest, TResponse>(executionProvider, ctx, name);
     }
 
-    private ValueTask<object> DispatchHandlerInternal(object request, string name, Type responseType, IServiceProvider execProvider, CancellationToken ct)
+    private ValueTask<object> DispatchHandlerInternal(object request, string name, Type responseType, IServiceProvider execProvider, ISpace space, CancellationToken ct)
     {
         if (!isSealed)
             throw new InvalidOperationException("Registration is not sealed. Call CompleteRegistration() before dispatching.");
 
         var type = request.GetType();
 
+        // ISpace can be scoped, so it is never cached here
         space ??= execProvider.GetService<ISpace>();
-        Space ??= space;
 
         if (string.IsNullOrEmpty(name))
         {

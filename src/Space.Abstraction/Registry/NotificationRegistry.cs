@@ -1,22 +1,20 @@
 using Space.Abstraction.Registry.Dispatchers;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Space.Abstraction.Exceptions;
+using Space.Abstraction.Extensions;
 
 namespace Space.Abstraction.Registry;
 
 public class NotificationRegistry(INotificationDispatcher notificationDispatcher)
 {
-    private Dictionary<Type, List<Delegate>> notificationMapByType = [];
-    private ReadOnlyDictionary<Type, object> typedHandlers; // Func<NotificationContext<T>, ValueTask>[] boxed as object
+    private readonly Dictionary<Type, NotificationListeners> listenersByType = [];
     private bool isSealed = false;
 
     private readonly INotificationDispatcher defaultDispatcher = notificationDispatcher ?? new SequentialNotificationDispatcher();
-    private readonly INotificationDispatcher sequentialDispatcher = notificationDispatcher is SequentialNotificationDispatcher seq ? seq : new SequentialNotificationDispatcher();
-    private readonly INotificationDispatcher parallelDispatcher = notificationDispatcher is ParallelNotificationDispatcher par ? par : new ParallelNotificationDispatcher();
 
     private readonly bool defaultIsSequential = notificationDispatcher is SequentialNotificationDispatcher || notificationDispatcher is null;
     private readonly bool defaultIsParallel = notificationDispatcher is ParallelNotificationDispatcher;
@@ -29,120 +27,140 @@ public class NotificationRegistry(INotificationDispatcher notificationDispatcher
         if (isSealed)
             throw new NotificationRegistrySealedException();
 
-        if (!notificationMapByType.TryGetValue(typeof(TRequest), out var list))
+        if (!listenersByType.TryGetValue(typeof(TRequest), out var listeners))
         {
-            list = [];
-            notificationMapByType[typeof(TRequest)] = list;
+            listeners = new NotificationListeners<TRequest>(this);
+            listenersByType[typeof(TRequest)] = listeners;
         }
 
-        list.Add(handler);
+        ((NotificationListeners<TRequest>)listeners).Add(handler);
     }
 
     public void CompleteRegistration()
     {
-        if (isSealed) return;
-
-        var typed = new Dictionary<Type, object>(notificationMapByType.Count);
-        foreach (var kv in notificationMapByType)
-        {
-            var type = kv.Key;
-            var list = kv.Value;
-            var method = typeof(NotificationRegistry).GetMethod(nameof(BuildTypedArray), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-            var mm = method.MakeGenericMethod(type);
-            var arr = mm.Invoke(null, new object[] { list });
-            typed[type] = arr!;
-        }
-        typedHandlers = new ReadOnlyDictionary<Type, object>(typed);
-
         isSealed = true;
-        notificationMapByType = null;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ValueTask FastDispatch<TRequest>(NotificationContext<TRequest> ctx)
-    {
-        if (!isSealed)
-            return default;
-
-        if (typedHandlers != null && typedHandlers.TryGetValue(typeof(TRequest), out var obj))
-        {
-            var handlers = (Func<NotificationContext<TRequest>, ValueTask>[])obj;
-
-            if (defaultIsSequential)
-                return DispatchSequential(handlers, ctx);
-            if (defaultIsParallel)
-                return DispatchParallel(handlers, ctx);
-
-            return defaultDispatcher.DispatchAsync(handlers, ctx);
-        }
-
-        return default;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ValueTask FastDispatch<TRequest>(NotificationContext<TRequest> ctx, NotificationDispatchType dispatchType)
-    {
-        if (!isSealed)
-            return default;
-
-        if (typedHandlers != null && typedHandlers.TryGetValue(typeof(TRequest), out var obj))
-        {
-            var handlers = (Func<NotificationContext<TRequest>, ValueTask>[])obj;
-
-            return dispatchType == NotificationDispatchType.Sequential
-                ? DispatchSequential(handlers, ctx)
-                : DispatchParallel(handlers, ctx);
-        }
-
-        return default;
-    }
-
     public ValueTask DispatchNotification<TRequest>(NotificationContext<TRequest> ctx)
+        => Dispatch(ctx, null);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ValueTask DispatchNotification<TRequest>(NotificationContext<TRequest> ctx, NotificationDispatchType dispatchType)
+        => Dispatch(ctx, dispatchType);
+
+    /// <summary>
+    /// Runs the listeners of the event's runtime type, then the listeners of the type it was published as.
+    /// </summary>
+    /// <param name="ctx">Context typed as the event was published.</param>
+    /// <param name="dispatchType">Per-call override; null uses the configured dispatcher.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ValueTask Dispatch<TRequest>(NotificationContext<TRequest> ctx, NotificationDispatchType? dispatchType)
     {
         if (!isSealed)
             throw new NotificationRegistryNotSealedException();
 
-        if (typedHandlers != null && typedHandlers.TryGetValue(typeof(TRequest), out var obj))
-        {
-            var handlers = (Func<NotificationContext<TRequest>, ValueTask>[])obj;
+        var publishedType = typeof(TRequest);
+        listenersByType.TryGetValue(publishedType, out var listeners);
 
-            if (defaultIsSequential)
-                return DispatchSequential(handlers, ctx);
-            if (defaultIsParallel)
-                return DispatchParallel(handlers, ctx);
+        if (!typeof(TRequest).IsValueType && ctx.Request is { } request && request.GetType() != publishedType)
+            return DispatchByRuntimeType(request, listeners, ctx, dispatchType);
 
-            return defaultDispatcher.DispatchAsync(handlers, ctx);
-        }
-
-        return default;
+        return listeners is null
+            ? default
+            : ((NotificationListeners<TRequest>)listeners).Dispatch(ctx, dispatchType);
     }
 
-    public ValueTask DispatchNotification<TRequest>(NotificationContext<TRequest> ctx, NotificationDispatchType dispatchType)
+    // Kept out of Dispatch so that publishing an event as its own type stays fast
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private ValueTask DispatchByRuntimeType<TRequest>(object request, NotificationListeners published,
+        NotificationContext<TRequest> ctx, NotificationDispatchType? dispatchType)
     {
-        if (!isSealed)
-            throw new NotificationRegistryNotSealedException();
+        var declared = (NotificationListeners<TRequest>)published;
 
-        if (typedHandlers != null && typedHandlers.TryGetValue(typeof(TRequest), out var obj))
+        if (!listenersByType.TryGetValue(request.GetType(), out var runtime))
+            return declared?.Dispatch(ctx, dispatchType) ?? default;
+
+        var pending = runtime.Dispatch(request, ctx.ServiceProvider, ctx.Space, ctx.CancellationToken, dispatchType);
+
+        return declared is null
+            ? pending
+            : Continue(pending, declared, ctx, dispatchType);
+    }
+
+    private ValueTask Continue<TRequest>(ValueTask pending, NotificationListeners<TRequest> declared,
+        NotificationContext<TRequest> ctx, NotificationDispatchType? dispatchType)
+    {
+        if (pending.IsCompletedSuccessfully)
+            return declared.Dispatch(ctx, dispatchType);
+
+        var isParallel = dispatchType is null ? defaultIsParallel : dispatchType == NotificationDispatchType.Parallel;
+
+        return isParallel
+            ? AwaitBoth(pending, declared.Dispatch(ctx, dispatchType))
+            : AwaitThenDispatch(pending, declared, ctx, dispatchType);
+
+        static async ValueTask AwaitBoth(ValueTask first, ValueTask second)
         {
-            var handlers = (Func<NotificationContext<TRequest>, ValueTask>[])obj;
+            try
+            {
+                await first.ConfigureAwait(false);
+            }
+            finally
+            {
+                await second.ConfigureAwait(false);
+            }
+        }
+
+        static async ValueTask AwaitThenDispatch(ValueTask first, NotificationListeners<TRequest> next,
+            NotificationContext<TRequest> c, NotificationDispatchType? type)
+        {
+            await first.ConfigureAwait(false);
+            await next.Dispatch(c, type).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Listeners of one event type, callable when only the runtime type of the event is known.
+    /// </summary>
+    private abstract class NotificationListeners
+    {
+        internal abstract ValueTask Dispatch(object request, IServiceProvider serviceProvider, ISpace space,
+            CancellationToken ct, NotificationDispatchType? dispatchType);
+    }
+
+    private sealed class NotificationListeners<TRequest>(NotificationRegistry registry) : NotificationListeners
+    {
+        private Func<NotificationContext<TRequest>, ValueTask>[] handlers = [];
+
+        // Only called during registration
+        internal void Add(Func<NotificationContext<TRequest>, ValueTask> handler)
+            => handlers = [.. handlers, handler];
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal ValueTask Dispatch(NotificationContext<TRequest> ctx, NotificationDispatchType? dispatchType)
+        {
+            if (dispatchType is null)
+            {
+                if (registry.defaultIsSequential)
+                    return DispatchSequential(handlers, ctx);
+                if (registry.defaultIsParallel)
+                    return DispatchParallel(handlers, ctx);
+
+                return registry.defaultDispatcher.DispatchAsync(handlers, ctx);
+            }
 
             return dispatchType == NotificationDispatchType.Sequential
                 ? DispatchSequential(handlers, ctx)
                 : DispatchParallel(handlers, ctx);
         }
 
-        return default;
-    }
-
-    private static Func<NotificationContext<TRequest>, ValueTask>[] BuildTypedArray<TRequest>(List<Delegate> handlers)
-    {
-        if (handlers is null || handlers.Count == 0)
-            return Array.Empty<Func<NotificationContext<TRequest>, ValueTask>>();
-
-        var arr = new Func<NotificationContext<TRequest>, ValueTask>[handlers.Count];
-        for (int i = 0; i < handlers.Count; i++)
-            arr[i] = (Func<NotificationContext<TRequest>, ValueTask>)handlers[i];
-        return arr;
+        internal override ValueTask Dispatch(object request, IServiceProvider serviceProvider, ISpace space,
+            CancellationToken ct, NotificationDispatchType? dispatchType)
+        {
+            var ctx = NotificationContext<TRequest>.Create(serviceProvider, (TRequest)request, space, ct);
+            return Dispatch(ctx, dispatchType).AwaitAndReturnNotificationInvoke(ctx);
+        }
     }
 
     private static ValueTask DispatchSequential<TRequest>(Func<NotificationContext<TRequest>, ValueTask>[] handlers, NotificationContext<TRequest> ctx)

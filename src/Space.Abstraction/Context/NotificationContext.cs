@@ -20,7 +20,12 @@ public sealed class NotificationContext<TRequest> : BaseContext<TRequest>, IDisp
 
     public static NotificationContext<TRequest> Create(IServiceProvider sp, TRequest request, CancellationToken ct = default)
     {
-        return NotificationContextPool<TRequest>.Get(request, sp, HandlerRegistry.Space, ct);
+        return Create(sp, request, sp?.GetService(typeof(ISpace)) as ISpace, ct);
+    }
+
+    public static NotificationContext<TRequest> Create(IServiceProvider sp, TRequest request, ISpace space, CancellationToken ct)
+    {
+        return NotificationContextPool<TRequest>.Get(request, sp, space, ct);
     }
 
     public void Dispose()

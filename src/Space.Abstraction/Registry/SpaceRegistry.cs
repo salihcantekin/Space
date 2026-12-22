@@ -33,6 +33,9 @@ public partial class SpaceRegistry
         }
     }
 
+    // Lifetime ISpace was registered with (set by DI generator)
+    public ServiceLifetime SpaceLifetime { get; set; } = ServiceLifetime.Singleton;
+
     public SpaceRegistry(IServiceProvider serviceProvider)
     {
         this.serviceProvider = serviceProvider;
@@ -174,8 +177,8 @@ public partial class SpaceRegistry
 
     // New overload for object dispatch that includes response type for unique resolution
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ValueTask<object> DispatchHandler(object request, string name, Type responseType, IServiceProvider execProvider, CancellationToken ct = default)
-        => handlerRegistry.DispatchHandler(request, name, responseType, execProvider, ct);
+    internal ValueTask<object> DispatchHandler(object request, string name, Type responseType, IServiceProvider execProvider, ISpace space, CancellationToken ct = default)
+        => handlerRegistry.DispatchHandler(request, name, responseType, execProvider, space, ct);
 
     // Notifications (unnamed)
     public void RegisterNotification<TRequest>(Func<NotificationContext<TRequest>, ValueTask> handler)
@@ -189,15 +192,6 @@ public partial class SpaceRegistry
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ValueTask DispatchNotification<TRequest>(NotificationContext<TRequest> ctx, NotificationDispatchType dispatchType)
         => notificationRegistry.DispatchNotification(ctx, dispatchType);
-
-    // Fast notification dispatch wrappers (avoid reflection in Space)
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ValueTask FastDispatchNotification<TRequest>(NotificationContext<TRequest> ctx)
-        => notificationRegistry.FastDispatch(ctx);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ValueTask FastDispatchNotification<TRequest>(NotificationContext<TRequest> ctx, NotificationDispatchType dispatchType)
-        => notificationRegistry.FastDispatch(ctx, dispatchType);
 
     public void CompleteRegistration()
     {

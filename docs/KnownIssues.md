@@ -15,7 +15,7 @@
     - If not, either add `IRequest<TRes>` to your request type, or use `Send<TRes>(IRequest<TRes> request)` or `Send<TRes>(object request)` overloads.
   - Benefit: Better compile-time safety and discoverability.
 
-- Circular dependency in `ISpace` and `SpaceRegistry`: The first handler may observe a null `ISpace` (lazy) instance; it is populated on subsequent requests.
+- ~~Circular dependency in `ISpace` and `SpaceRegistry`: The first handler may observe a null `ISpace` (lazy) instance; it is populated on subsequent requests.~~ (Fixed: the context always carries the `ISpace` that dispatched the call.)
 - ~~When using handler names, modules are applied to all handlers instead of only those with the attribute.~~ (Fixed)
 
 Refer also to `MultiProjectSetup.md` for architectural details.

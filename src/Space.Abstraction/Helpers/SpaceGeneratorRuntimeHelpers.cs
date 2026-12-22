@@ -40,15 +40,20 @@ public static class SpaceGeneratorRuntimeHelpers
         public static ValueTask<TRes> Invoke(in LightHandlerContext<TReq> lctx, THandler singleton, bool isSingleton,
             Func<THandler, HandlerContext<TReq>, ValueTask<TRes>> body)
         {
-            var ctx = _ctx;
-            if (ctx == null)
-            {
-                ctx = new HandlerContext<TReq>();
-                _ctx = ctx;
-            }
+            // Take the context out of the slot while the handler runs, so a nested or interleaved call
+            // on this thread cannot overwrite it.
+            var ctx = _ctx ?? new HandlerContext<TReq>();
+            _ctx = null;
+
             ctx.Initialize(lctx.Request, lctx.ServiceProvider, lctx.Space, lctx.CancellationToken);
             var inst = isSingleton ? singleton : GetRequired<THandler>(ctx.ServiceProvider);
-            return body(inst, ctx);
+            var vt = body(inst, ctx);
+
+            // A handler that is still running keeps its context; the next call creates a new one.
+            if (vt.IsCompleted)
+                _ctx = ctx;
+
+            return vt;
         }
     }
 

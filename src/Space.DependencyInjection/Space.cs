@@ -10,9 +10,12 @@ using Space.Abstraction.Registry;
 
 namespace Space.DependencyInjection;
 
-public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory scopeFactory) : ISpace
+public sealed class Space(IServiceProvider provider, IServiceScopeFactory scopeFactory) : ISpace
 {
-    private readonly SpaceRegistry spaceRegistry = rootProvider.GetRequiredService<SpaceRegistry>();
+    private readonly SpaceRegistry spaceRegistry = provider.GetRequiredService<SpaceRegistry>();
+
+    // A non-singleton ISpace is resolved per scope, so its provider is already the caller's scope
+    private bool UsesCallerScope => spaceRegistry.SpaceLifetime != ServiceLifetime.Singleton;
 
     // Ultra-fast path: Direct invoker delegate cache for pipeline-free singleton handlers
     // This completely bypasses HandlerEntry virtual calls
@@ -55,7 +58,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
     private ValueTask<TRes> ObjectDispatch<TRes>(object obj, string name, CancellationToken ct)
         where TRes : notnull
     {
-        var vt = spaceRegistry.DispatchHandler(obj, name, typeof(TRes), rootProvider, ct);
+        var vt = spaceRegistry.DispatchHandler(obj, name, typeof(TRes), provider, this, ct);
         if (vt.IsCompletedSuccessfully)
             return new ValueTask<TRes>((TRes)vt.Result!);
 
@@ -95,7 +98,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
                     // Single cancellation check - ThrowIfCancellationRequested handles both
                     ct.ThrowIfCancellationRequested();
                     return DirectInvokerCache<TRequest, TResponse>.LightInvoker(
-                        new LightHandlerContext<TRequest>(request, rootProvider, this, ct));
+                        new LightHandlerContext<TRequest>(request, provider, this, ct));
                 }
                 // Has pipelines - use entry path
                 return SendViaEntry<TRequest, TResponse>(in request, ct);
@@ -118,9 +121,9 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
         var entry = EntryCache<TRequest, TResponse>.Entry;
         
         if (entry.HasLightInvoker)
-            return entry.InvokeLight(rootProvider, this, request, ct);
+            return entry.InvokeLight(provider, this, request, ct);
 
-        var ctx = HandlerContext<TRequest>.Create(rootProvider, request, ct);
+        var ctx = HandlerContext<TRequest>.Create(provider, request, this, ct);
         return entry.Invoke(ctx).AwaitAndReturnHandlerInvoke(ctx);
     }
 
@@ -143,7 +146,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
 
                 ct.ThrowIfCancellationRequested();
                 return DirectInvokerCache<TRequest, TResponse>.LightInvoker(
-                    new LightHandlerContext<TRequest>(request, rootProvider, this, ct));
+                    new LightHandlerContext<TRequest>(request, provider, this, ct));
             }
             
             DirectInvokerCache<TRequest, TResponse>.IsLight = false;
@@ -176,9 +179,9 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
                 if (cached != null)
                 {
                     if (cached.HasLightInvoker)
-                        return cached.InvokeLight(rootProvider, this, request, ct);
+                        return cached.InvokeLight(provider, this, request, ct);
 
-                    var ctxCached = HandlerContext<TRequest>.Create(rootProvider, request, ct);
+                    var ctxCached = HandlerContext<TRequest>.Create(provider, request, this, ct);
                     return cached.Invoke(ctxCached).AwaitAndReturnHandlerInvoke(ctxCached);
                 }
 
@@ -188,9 +191,9 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
                     EntryCache<TRequest, TResponse>.Initialized = true;
 
                     if (first.HasLightInvoker)
-                        return first.InvokeLight(rootProvider, this, request, ct);
+                        return first.InvokeLight(provider, this, request, ct);
 
-                    var ctxFirst = HandlerContext<TRequest>.Create(rootProvider, request, ct);
+                    var ctxFirst = HandlerContext<TRequest>.Create(provider, request, this, ct);
                     return first.Invoke(ctxFirst).AwaitAndReturnHandlerInvoke(ctxFirst);
                 }
             }
@@ -200,9 +203,9 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
                 if (EntryCache<TRequest, TResponse>.NamedKey == name && EntryCache<TRequest, TResponse>.NamedEntry is { } namedCached)
                 {
                     if (namedCached.HasLightInvoker)
-                        return namedCached.InvokeLight(rootProvider, this, request, ct);
+                        return namedCached.InvokeLight(provider, this, request, ct);
 
-                    var ctxNamed = HandlerContext<TRequest>.Create(rootProvider, request, ct);
+                    var ctxNamed = HandlerContext<TRequest>.Create(provider, request, this, ct);
                     return namedCached.Invoke(ctxNamed).AwaitAndReturnHandlerInvoke(ctxNamed);
                 }
 
@@ -212,17 +215,20 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
                     EntryCache<TRequest, TResponse>.NamedEntry = named;
 
                     if (named.HasLightInvoker)
-                        return named.InvokeLight(rootProvider, this, request, ct);
+                        return named.InvokeLight(provider, this, request, ct);
 
-                    var ctxNamed2 = HandlerContext<TRequest>.Create(rootProvider, request, ct);
+                    var ctxNamed2 = HandlerContext<TRequest>.Create(provider, request, this, ct);
                     return named.Invoke(ctxNamed2).AwaitAndReturnHandlerInvoke(ctxNamed2);
                 }
             }
 
             // Fallback: registry path
-            var ctx = HandlerContext<TRequest>.Create(rootProvider, request, ct);
-            return spaceRegistry.DispatchHandler<TRequest, TResponse>(rootProvider, ctx, name).AwaitAndReturnHandlerInvoke(ctx);
+            var ctx = HandlerContext<TRequest>.Create(provider, request, this, ct);
+            return spaceRegistry.DispatchHandler<TRequest, TResponse>(provider, ctx, name).AwaitAndReturnHandlerInvoke(ctx);
         }
+
+        if (UsesCallerScope)
+            return SendInCallerScope<TRequest, TResponse>(in request, name, ct);
 
         // Scoped path
         var scope = scopeFactory.CreateScope();
@@ -249,7 +255,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
                 return AwaitDispose(lite, scope);
             }
 
-            var scopedCtxDirect = HandlerContext<TRequest>.Create(sp, request, ct);
+            var scopedCtxDirect = HandlerContext<TRequest>.Create(sp, request, this, ct);
             var scopedVtDirect = scopedEntry.Invoke(scopedCtxDirect).AwaitAndReturnHandlerInvoke(scopedCtxDirect);
 
             if (scopedVtDirect.IsCompletedSuccessfully)
@@ -261,7 +267,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             return AwaitDispose(scopedVtDirect, scope);
         }
 
-        var scopedCtx = HandlerContext<TRequest>.Create(sp, request, ct);
+        var scopedCtx = HandlerContext<TRequest>.Create(sp, request, this, ct);
         var scopedVt = spaceRegistry.DispatchHandler<TRequest, TResponse>(sp, scopedCtx, name).AwaitAndReturnHandlerInvoke(scopedCtx);
 
         if (scopedVt.IsCompletedSuccessfully)
@@ -271,6 +277,23 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
         }
 
         return AwaitDispose(scopedVt, scope);
+    }
+
+    private ValueTask<TResponse> SendInCallerScope<TRequest, TResponse>(in TRequest request, string name, CancellationToken ct)
+        where TRequest : notnull
+        where TResponse : notnull
+    {
+        var found = spaceRegistry.TryGetHandlerEntry<TRequest, TResponse>(name, out var entry);
+
+        if (found && entry.HasLightInvoker)
+            return entry.InvokeLight(provider, this, request, ct);
+
+        var ctx = HandlerContext<TRequest>.Create(provider, request, this, ct);
+        var vt = found
+            ? entry.Invoke(ctx)
+            : spaceRegistry.DispatchHandler<TRequest, TResponse>(provider, ctx, name);
+
+        return vt.AwaitAndReturnHandlerInvoke(ctx);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -286,7 +309,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             if (spaceRegistry.TryGetHandlerEntryByRuntimeType(request.GetType(), typeof(TResponse), name, out var entryObj)
                 && entryObj is SpaceRegistry.IObjectHandlerEntry entry)
             {
-                var hctx = HandlerContextStruct.Create(rootProvider, request, this, ct);
+                var hctx = HandlerContextStruct.Create(provider, request, this, ct);
                 var vto = entry.InvokeObject(hctx);
 
                 if (vto.IsCompletedSuccessfully)
@@ -296,13 +319,16 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             }
 
             // Fallback: object dispatch through registry (still no expression compile)
-            var vtoFallback = spaceRegistry.DispatchHandler(request, name, typeof(TResponse), rootProvider, ct);
+            var vtoFallback = spaceRegistry.DispatchHandler(request, name, typeof(TResponse), provider, this, ct);
 
             if (vtoFallback.IsCompletedSuccessfully)
                 return new ValueTask<TResponse>((TResponse)vtoFallback.Result!);
 
             return AwaitCast<TResponse>(vtoFallback);
         }
+
+        if (UsesCallerScope)
+            return ObjectDispatch<TResponse>(request, name, ct);
 
         // Scoped path
         var scope = scopeFactory.CreateScope();
@@ -312,7 +338,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             return ValueTask.FromCanceled<TResponse>(ct);
         }
 
-        var vts = spaceRegistry.DispatchHandler(request, name, typeof(TResponse), scope.ServiceProvider, ct);
+        var vts = spaceRegistry.DispatchHandler(request, name, typeof(TResponse), scope.ServiceProvider, this, ct);
         if (vts.IsCompletedSuccessfully)
         {
             scope.Dispose();
@@ -350,6 +376,9 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             return del(this, request, ct);
         }
 
+        if (UsesCallerScope)
+            return ObjectDispatch<TResponse>(request, name, ct);
+
         var scope = scopeFactory.CreateScope();
         if (ct.IsCancellationRequested)
         {
@@ -357,7 +386,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             return ValueTask.FromCanceled<TResponse>(ct);
         }
 
-        var vt = spaceRegistry.DispatchHandler(request, name, typeof(TResponse), scope.ServiceProvider, ct);
+        var vt = spaceRegistry.DispatchHandler(request, name, typeof(TResponse), scope.ServiceProvider, this, ct);
         if (vt.IsCompletedSuccessfully)
         {
             scope.Dispose();
@@ -426,10 +455,10 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
         if (ct.IsCancellationRequested)
             return ValueTask.FromCanceled(ct);
 
-        if (IsFastPath(spaceRegistry.HandlerLifetime))
+        if (UsesCallerScope || IsFastPath(spaceRegistry.HandlerLifetime))
         {
-            var ctxFast = NotificationContext<TRequest>.Create(rootProvider, request, ct);
-            return spaceRegistry.FastDispatchNotification(ctxFast).AwaitAndReturnNotificationInvoke(ctxFast);
+            var ctxFast = NotificationContext<TRequest>.Create(provider, request, this, ct);
+            return spaceRegistry.DispatchNotification(ctxFast).AwaitAndReturnNotificationInvoke(ctxFast);
         }
 
         return SlowPublishScoped(request, ct);
@@ -441,7 +470,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             if (token.IsCancellationRequested)
                 return;
 
-            var ctx = NotificationContext<TRequest>.Create(scope.ServiceProvider, req, token);
+            var ctx = NotificationContext<TRequest>.Create(scope.ServiceProvider, req, this, token);
             var vt = spaceRegistry.DispatchNotification(ctx).AwaitAndReturnNotificationInvoke(ctx);
 
             if (!vt.IsCompletedSuccessfully)
@@ -455,10 +484,10 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
         if (ct.IsCancellationRequested)
             return ValueTask.FromCanceled(ct);
 
-        if (IsFastPath(spaceRegistry.HandlerLifetime))
+        if (UsesCallerScope || IsFastPath(spaceRegistry.HandlerLifetime))
         {
-            var ctxFast = NotificationContext<TRequest>.Create(rootProvider, request, ct);
-            return spaceRegistry.FastDispatchNotification(ctxFast, dispatchType).AwaitAndReturnNotificationInvoke(ctxFast);
+            var ctxFast = NotificationContext<TRequest>.Create(provider, request, this, ct);
+            return spaceRegistry.DispatchNotification(ctxFast, dispatchType).AwaitAndReturnNotificationInvoke(ctxFast);
         }
 
         return SlowPublishScoped(request, dispatchType, ct);
@@ -470,7 +499,7 @@ public sealed class Space(IServiceProvider rootProvider, IServiceScopeFactory sc
             if (token.IsCancellationRequested)
                 return;
 
-            var ctx = NotificationContext<TRequest>.Create(scope.ServiceProvider, req, token);
+            var ctx = NotificationContext<TRequest>.Create(scope.ServiceProvider, req, this, token);
             var vt = spaceRegistry.DispatchNotification(ctx, dt).AwaitAndReturnNotificationInvoke(ctx);
 
             if (!vt.IsCompletedSuccessfully)
