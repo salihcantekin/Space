@@ -21,6 +21,9 @@
   - Parallel `Publish` stopped waiting at the first failure and closed the scope under listeners that were still running. It now starts and waits for all listeners, then throws the first failure.
   - A handler that threw before returning a task left its scope undisposed.
 
+- Fixed (memory): a handler, pipeline or notification context that went back to its pool kept the request and the whole DI scope of the finished call, such as its `DbContext`s, until the context was used again. After a busy moment this could hold hundreds of megabytes. A context is now emptied when it goes back.
+  - Behavior change: `Request`, `ServiceProvider` and the other members of a context are empty once the call ended. Copy what you need while the handler runs; the context was never yours to keep, because the next call could already be using it.
+
 - Breaking: `HandlerRegistry.Space` (static) is removed. Use `Space` on the handler, pipeline or notification context, or resolve `ISpace` from the service provider.
 
 - Breaking: `ISpace.Send<TRequest, TResponse>` now requires `TRequest : IRequest<TResponse>`.

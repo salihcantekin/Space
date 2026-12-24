@@ -31,10 +31,13 @@ public class NotificationContextPool<TRequest>
 
     public static void Return(NotificationContext<TRequest> ctx)
     {
+        // Drop the request and its service provider now, not on the next use: a context waiting in the pool would keep
+        // the whole DI scope of a finished request alive.
+        ctx.Initialize(default, null, null, default);
+
         // Try place back into thread slot, otherwise pool
         if (threadSlot == null)
         {
-            // Clear per-request state already done in Initialize on next use
             threadSlot = ctx;
             return;
         }
