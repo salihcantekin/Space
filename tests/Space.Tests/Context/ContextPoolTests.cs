@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Space.Abstraction;
+using Space.Abstraction.Attributes;
 using Space.Abstraction.Context;
+using Space.Abstraction.Contracts;
+using Space.DependencyInjection;
 
 namespace Space.Tests.Context;
 
@@ -7,6 +11,22 @@ namespace Space.Tests.Context;
 public class ContextPoolTests
 {
     public sealed class Req;
+
+    public sealed class KeepContext : IRequest<bool>
+    {
+        public HandlerContext<KeepContext> Used { get; set; }
+    }
+
+    public class KeepContextHandler
+    {
+        [Handle]
+        public virtual ValueTask<bool> Handle(HandlerContext<KeepContext> ctx)
+        {
+            ctx.Request.Used = ctx;
+
+            return ValueTask.FromResult(true);
+        }
+    }
 
     // The first context goes back to the slot of the thread and the second one to the pool behind it; both must let go.
     private const int Contexts = 2;
@@ -45,6 +65,23 @@ public class ContextPoolTests
         PipelineContextPool<Req>.Return(context);
 
         Assert.IsNull(context.GetItem("key"));
+    }
+
+    [TestMethod]
+    public async Task HandlerWithoutPipelines_AfterSend_DoesNotKeepRequestOrServices()
+    {
+        using var services = new ServiceCollection()
+            .AddSpace(o => o.ServiceLifetime = ServiceLifetime.Scoped)
+            .BuildServiceProvider();
+        using var scope = services.CreateScope();
+        var space = scope.ServiceProvider.GetRequiredService<ISpace>();
+        var request = new KeepContext();
+
+        await space.Send<KeepContext, bool>(request);
+
+        Assert.IsNotNull(request.Used);
+        Assert.IsNull(request.Used.Request);
+        Assert.IsNull(request.Used.ServiceProvider);
     }
 
     private static void AssertReleased<TContext>(Func<IServiceProvider, TContext> get, Action<TContext> giveBack)

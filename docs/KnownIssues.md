@@ -23,6 +23,7 @@
 
 - Fixed (memory): a handler, pipeline or notification context that went back to its pool kept the request and the whole DI scope of the finished call, such as its `DbContext`s, until the context was used again. After a busy moment this could hold hundreds of megabytes. A context is now emptied when it goes back.
   - Behavior change: `Request`, `ServiceProvider` and the other members of a context are empty once the call ended. Copy what you need while the handler runs; the context was never yours to keep, because the next call could already be using it.
+  - This also shows in code that lets a handler or listener run on after its call has ended: a custom `INotificationDispatcher` that does not wait for its listeners, or a pipeline that gives up on `next` after a time limit. Such code now finds empty members instead of old ones.
 
 - Breaking: `HandlerRegistry.Space` (static) is removed. Use `Space` on the handler, pipeline or notification context, or resolve `ISpace` from the service provider.
 

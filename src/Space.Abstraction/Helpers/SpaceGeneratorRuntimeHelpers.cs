@@ -51,7 +51,11 @@ public static class SpaceGeneratorRuntimeHelpers
 
             // A handler that is still running keeps its context; the next call creates a new one.
             if (vt.IsCompleted)
+            {
+                // Emptied here as in the pools, so that the slot does not keep the DI scope of a finished call.
+                ctx.Initialize(default, null, null, default);
                 _ctx = ctx;
+            }
 
             return vt;
         }
