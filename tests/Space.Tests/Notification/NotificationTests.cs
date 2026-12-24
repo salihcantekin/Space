@@ -69,11 +69,11 @@ public class NotificationTests
     {
         // Arrange
         bool called = false;
-        NotificationContext<int> receivedCtx = null;
+        int received = 0;
         notificatonHandler.OnIntFunc = ctx =>
         {
             called = true;
-            receivedCtx = ctx;
+            received = ctx.Request; // the context goes back to its pool after the call
             return ValueTask.CompletedTask;
         };
 
@@ -82,8 +82,7 @@ public class NotificationTests
 
         // Assert
         Assert.IsTrue(called);
-        Assert.IsNotNull(receivedCtx);
-        Assert.AreEqual(5, receivedCtx.Request);
+        Assert.AreEqual(5, received);
     }
 
     [TestMethod]
@@ -116,19 +115,19 @@ public class NotificationTests
         var parallelHandlers = provider.GetRequiredService<NotificationHandlers>();
 
         bool pingACalled = false, pingBCalled = false;
-        NotificationContext<Ping> ctxA = null, ctxB = null;
+        Ping pingA = null, pingB = null;
 
         parallelHandlers.OnPingAFunc = ctx =>
         {
             pingACalled = true;
-            ctxA = ctx;
+            pingA = ctx.Request;
             return ValueTask.CompletedTask;
         };
 
         parallelHandlers.OnPingBFunc = ctx =>
         {
             pingBCalled = true;
-            ctxB = ctx;
+            pingB = ctx.Request;
             return ValueTask.CompletedTask;
         };
 
@@ -138,10 +137,8 @@ public class NotificationTests
         // Assert
         Assert.IsTrue(pingACalled);
         Assert.IsTrue(pingBCalled);
-        Assert.IsNotNull(ctxA);
-        Assert.IsNotNull(ctxB);
-        Assert.AreEqual(1, ctxA.Request.Id);
-        Assert.AreEqual(1, ctxB.Request.Id);
+        Assert.AreEqual(1, pingA?.Id);
+        Assert.AreEqual(1, pingB?.Id);
     }
 
     [TestMethod]
